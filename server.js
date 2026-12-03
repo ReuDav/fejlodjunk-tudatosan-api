@@ -31,6 +31,11 @@ if (API_TOKEN.length < 24) {
 
 const app = express();
 app.disable('x-powered-by');
+// The API answers JSON, never a document: a browser must not sniff HTML into it.
+app.use((_req, res, next) => {
+	res.set('x-content-type-options', 'nosniff');
+	next();
+});
 // One proxy hop (Railway's edge) sets X-Forwarded-For; trusting more would let
 // a client pick its own rate-limit key.
 app.set('trust proxy', 1);
@@ -57,9 +62,11 @@ function noteFailure() {
 }
 
 function sameToken(a, b) {
-	const left = Buffer.from(a);
-	const right = Buffer.from(b);
-	return left.length === right.length && crypto.timingSafeEqual(left, right);
+	// Comparing digests is constant-time and does not reveal the token length,
+	// which comparing the raw buffers would (the lengths decide first).
+	const left = crypto.createHash('sha256').update(a).digest();
+	const right = crypto.createHash('sha256').update(b).digest();
+	return crypto.timingSafeEqual(left, right);
 }
 
 function requireToken(req, res, next) {
@@ -68,9 +75,16 @@ function requireToken(req, res, next) {
 
 	// A correct token is never throttled: failed attempts must not lock the
 	// admin out.
-	if (token && sameToken(token, API_TOKEN)) return next();
+	if (token && sameToken(token, API_TOKEN)) {
+		// Post bodies and the image list are not for shared caches.
+		res.set('cache-control', 'no-store');
+		return next();
+	}
 
-	if (tooManyFailures()) return res.status(429).json({ error: 'túl sok próbálkozás' });
+	if (tooManyFailures()) {
+		const wait = Math.ceil((FAIL_WINDOW_MS - (Date.now() - failWindow.start)) / 1000);
+		return res.set('retry-after', String(wait)).status(429).json({ error: 'túl sok próbálkozás' });
+	}
 
 	noteFailure();
 	res.status(401).json({ error: 'hitelesítés szükséges' });

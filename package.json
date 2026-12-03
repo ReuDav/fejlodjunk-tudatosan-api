@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
-  "scripts": { "start": "node server.js" },
+  "scripts": { "start": "node server.js", "pentest": "node scripts/pentest.mjs" },
   "dependencies": { "express": "^5.1.0" }
 }
