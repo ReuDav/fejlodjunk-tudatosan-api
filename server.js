@@ -39,7 +39,9 @@ app.use((_req, res, next) => {
 // One proxy hop (Railway's edge) sets X-Forwarded-For; trusting more would let
 // a client pick its own rate-limit key.
 app.set('trust proxy', 1);
-app.use(express.json({ limit: MAX_BODY_BYTES }));
+// Parsed only after the token check, so an unauthenticated request never makes
+// the process parse a body. The image route does the same with its raw parser.
+const jsonBody = express.json({ limit: MAX_BODY_BYTES });
 
 // --- hitelesítés: Bearer token, időzítés-biztos összehasonlítás, hibás próbák lassítása
 // A limit szándékosan globális, nem címenkénti: az API-nak egyetlen tokenje van,
@@ -76,7 +78,8 @@ function requireToken(req, res, next) {
 	// A correct token is never throttled: failed attempts must not lock the
 	// admin out.
 	if (token && sameToken(token, API_TOKEN)) {
-		// Post bodies and the image list are not for shared caches.
+		// Post bodies and the image list are not for shared caches; the image
+		// GET below overrides this on purpose, since those files are public.
 		res.set('cache-control', 'no-store');
 		return next();
 	}
@@ -274,7 +277,7 @@ app.get('/posts/:slug', requireToken, async (req, res, next) => {
 	}
 });
 
-app.put('/posts/:slug', requireToken, async (req, res, next) => {
+app.put('/posts/:slug', requireToken, jsonBody, async (req, res, next) => {
 	try {
 		const slug = req.params.slug;
 		if (!SLUG_RE.test(slug)) return res.status(400).json({ error: 'érvénytelen slug' });
